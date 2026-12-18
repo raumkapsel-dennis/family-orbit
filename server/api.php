@@ -31,21 +31,23 @@ $configFile = dirname(rtrim((string)$_SERVER['DOCUMENT_ROOT'], '/')) . '/orbit-c
 if (!is_file($configFile)) respond(503,['error'=>'Server not configured']);
 $config = require $configFile;
 function emptyState(): array {
-    return ['tasks'=>[], 'completed'=>[[],[],[]], 'redemptions'=>[[],[],[]], 'planetPositions'=>[null,null,null], 'names'=>['LYNN','MAMA','PAPA']];
+    return ['tasks'=>[], 'completed'=>[[],[],[]], 'redemptions'=>[[],[],[]], 'planetPositions'=>[null,null,null], 'names'=>['LYNN','MAMA','PAPA'], 'personIds'=>['person-0','person-1','person-2']];
 }
 function validState(mixed $s): bool {
     if (!is_array($s) || !isset($s['tasks'],$s['completed'],$s['redemptions'],$s['planetPositions'],$s['names'])) return false;
     if (!is_array($s['tasks']) || count($s['tasks'])>500 || !array_is_list($s['tasks'])) return false;
-    foreach (['completed','redemptions','planetPositions','names'] as $k) if (!is_array($s[$k]) || count($s[$k])!==3 || !array_is_list($s[$k])) return false;
+    $n = is_array($s['names']) ? count($s['names']) : 0; if ($n<1 || $n>16) return false;
+    foreach (['completed','redemptions','planetPositions','names','personIds'] as $k) if (!isset($s[$k]) || !is_array($s[$k]) || count($s[$k])!==$n || !array_is_list($s[$k])) return false;
+    $personIds=[]; foreach($s['personIds'] as $pid) { if(!is_string($pid)||strlen($pid)<1||strlen($pid)>120||isset($personIds[$pid])) return false; $personIds[$pid]=true; }
     foreach ($s['names'] as $n) if (!is_string($n) || strlen($n)<1 || strlen($n)>80) return false;
     $ids=[];
     foreach ($s['tasks'] as $t) {
-        if (!is_array($t) || !is_string($t['id']??null) || strlen($t['id'])>120 || isset($ids[$t['id']]) || !is_string($t['title']??null) || strlen($t['title'])>500 || !array_key_exists('owner',$t) || !in_array($t['owner'],[null,0,1,2],true)) return false;
+        if (!is_array($t) || !is_string($t['id']??null) || strlen($t['id'])>120 || isset($ids[$t['id']]) || !is_string($t['title']??null) || strlen($t['title'])>500 || !array_key_exists('owner',$t) || ($t['owner']!==null&&(!is_int($t['owner'])||$t['owner']<0||$t['owner']>=$n))) return false;
         $ids[$t['id']]=true;
         foreach (['x','y'] as $k) if (!isset($t[$k]) || !is_numeric($t[$k]) || $t[$k]<0 || $t[$k]>1) return false;
     }
     $catalog = ['1 Süßigkeit'=>5,'1 Folge gucken'=>5,'2 € Taschengeld'=>10,'3 Süßigkeiten'=>10,'1 Film gucken'=>20,'5 € Taschengeld'=>20];
-    for($i=0;$i<3;$i++) {
+    for($i=0;$i<$n;$i++) {
         $p=$s['planetPositions'][$i];
         if ($p!==null && (!is_array($p) || !is_numeric($p['x']??null) || !is_numeric($p['y']??null) || $p['x']<0 || $p['x']>1 || $p['y']<0 || $p['y']>1)) return false;
         foreach (['completed','redemptions'] as $key) {
