@@ -1,0 +1,36 @@
+/* Family Orbit: optional ES5 sync client. No API connection until sync-config.js names an HTTPS endpoint. */
+(function(w,d){'use strict';
+function clone(x){return JSON.parse(JSON.stringify(x));}
+function eq(a,b){return JSON.stringify(a)===JSON.stringify(b);}
+function idMap(a){var m=Object.create(null);for(var i=0;i<a.length;i++)m[a[i].id]=a[i];return m;}
+function mergeList(base,local,remote,deleteAllowed){var b=idMap(base),l=idMap(local),r=idMap(remote),out=[],used=Object.create(null),i,x;
+for(i=0;i<remote.length;i++){x=remote[i];if(deleteAllowed&&b[x.id]&&!l[x.id])continue;if(l[x.id]&&(!b[x.id]||!eq(l[x.id],b[x.id])))x=l[x.id];out.push(x);used[x.id]=1;}
+for(i=0;i<local.length;i++){x=local[i];if(used[x.id])continue;if(!b[x.id]||!eq(x,b[x.id])&&!deleteAllowed){out.push(x);used[x.id]=1;}}return out;}
+function merge(base,local,remote){var out=clone(remote),i,j,seen=Object.create(null),rejected=0;out.tasks=mergeList(base.tasks,local.tasks,remote.tasks,true);for(i=0;i<3;i++){out.completed[i]=mergeList(base.completed[i],local.completed[i],remote.completed[i],false);out.redemptions[i]=mergeList(base.redemptions[i],local.redemptions[i],remote.redemptions[i],false);if(!eq(base.planetPositions[i],local.planetPositions[i]))out.planetPositions[i]=clone(local.planetPositions[i]);if(base.names[i]!==local.names[i])out.names[i]=local.names[i];}
+for(i=0;i<3;i++){var clean=[];for(j=0;j<out.completed[i].length;j++){var cc=out.completed[i][j];if(!seen[cc.id]){seen[cc.id]=1;clean.push(cc);}}out.completed[i]=clean;}
+out.tasks=out.tasks.filter(function(t){return !seen[t.id];});
+for(i=0;i<3;i++){var budget=out.completed[i].length,kept=[];for(j=0;j<out.redemptions[i].length;j++){var rr=out.redemptions[i][j];if(rr.cost<=budget){budget-=rr.cost;kept.push(rr);}else rejected++;}out.redemptions[i]=kept;}return {state:out,rejected:rejected};}
+function read(key){try{return JSON.parse(w.localStorage.getItem(key));}catch(e){return null;}}
+function write(key,val){try{if(val===null)w.localStorage.removeItem(key);else w.localStorage.setItem(key,JSON.stringify(val));return true;}catch(e){return false;}}
+function el(id){return d.getElementById(id);}
+w.FamilyOrbitSync=function(game){var key='family-orbit-sync-v1',backup='family-orbit-guest-v1',auth=read(key),pending=false,applying=false,timer=null,msg='',started=false,requestId=0;
+function status(text){msg=text;el('accountStatus').textContent=text;el('accountButton').textContent=auth?(text.indexOf('Offline')===0?'Familie · offline':'Familie · '+(pending?'…':'✓')):'Familie';}
+function persist(){if(!write(key,auth))status('Offline-Speicherung ist nicht verfügbar.');}
+function render(){el('accountGuest').style.display=auth?'none':'block';el('accountAuthenticated').style.display=auth?'block':'none';if(auth){var state=game.snapshot();for(var i=0;i<3;i++)el('familyName'+i).value=state.names[i];}el('accountStatus').textContent=msg;}
+function call(action,body,cb){var xhr=new XMLHttpRequest(),done=false;body=body||{};body.action=action;if(auth&&action!=='login'&&action!=='register')body.token=auth.token;
+function finish(code,data){if(done)return;done=true;cb(code,data||{});}
+try{xhr.open('POST',w.FAMILY_ORBIT_API,true);xhr.setRequestHeader('Content-Type','application/json');xhr.timeout=12000;xhr.onreadystatechange=function(){if(xhr.readyState===4){var data;try{data=JSON.parse(xhr.responseText);}catch(e){data={};}finish(xhr.status,data);}};xhr.onerror=xhr.ontimeout=function(){finish(0,{});};xhr.send(JSON.stringify(body));}catch(e){finish(0,{});}}
+function apply(state){applying=true;game.apply(clone(state));applying=false;}
+function safeApply(fn){if(game.isBusy()){w.setTimeout(function(){safeApply(fn);},250);return;}fn();}
+function schedule(delay){if(!auth||!started)return;if(timer)w.clearTimeout(timer);timer=w.setTimeout(sync,delay||1000);}
+function sync(){if(!auth||pending)return;if(game.isBusy()){schedule(1500);return;}var current=game.snapshot(),changed=!eq(current,auth.base),epoch=requestId;pending=true;status('Synchronisiere …');
+call(changed?'save':'get',changed?{state:current,revision:auth.revision}:{},function(code,res){if(epoch!==requestId)return;if(code===401){pending=false;status('Anmeldung abgelaufen. Lokale Änderungen bleiben erhalten.');return;}if((code===200||code===409)&&res.state&&typeof res.revision==='number'){
+safeApply(function(){if(epoch!==requestId||!auth)return;var latest=game.snapshot(),base=code===200&&changed?current:auth.base,merged=merge(base,latest,res.state);auth.base=clone(res.state);auth.revision=res.revision;persist();if(!eq(latest,merged.state))apply(merged.state);pending=false;status(merged.rejected?'Eine gleichzeitige Einlösung war nicht mehr verfügbar.':'Synchronisiert');schedule(eq(game.snapshot(),auth.base)?7000:350);});return;}
+pending=false;status(code?'Synchronisierung fehlgeschlagen: '+(res.error||'Serverfehler'):'Offline · Änderungen bleiben auf diesem Gerät');schedule(10000);});}
+function authenticate(action){if(pending)return;var email=el('accountEmail').value.replace(/^\s+|\s+$/g,''),password=el('accountPassword').value,invite=el('accountInvite').value;if(!email||password.length<12){status('E-Mail und mindestens 12 Zeichen Passwort eingeben.');return;}
+pending=true;status('Verbinde …');call(action,{email:email,password:password,invite:invite},function(code,res){pending=false;el('accountPassword').value='';el('accountInvite').value='';if(code!==200||!res.token){status(res.error||'Anmeldung fehlgeschlagen.');return;}var local=game.snapshot();if(!write(backup,local)){status('Lokaler Speicher verfügbar machen und erneut anmelden.');return;}auth={token:res.token,revision:res.revision,base:clone(res.state)};requestId++;persist();if(res.revision===0&&w.confirm('Vorhandene lokale Aufgaben und Sterne in dieses neue Familienkonto übernehmen?')){status('Lokaler Orbit wird übernommen …');}else apply(res.state);render();schedule(100);});}
+function logout(){if(!auth||pending)return;if(!eq(game.snapshot(),auth.base)){status('Bitte zuerst synchronisieren, damit keine Änderungen verloren gehen.');sync();return;}pending=true;call('logout',{},function(code,res){pending=false;if(code!==200&&code!==401){status('Abmeldung benötigt eine Internetverbindung.');return;}requestId++;auth=null;write(key,null);var guest=read(backup);if(guest){apply(guest);write(backup,null);}else apply({tasks:[],completed:[[],[],[]],redemptions:[[],[],[]],planetPositions:[null,null,null],names:['LYNN','MAMA','PAPA']});status('Abgemeldet');render();});}
+el('accountLogin').onclick=function(){authenticate('login');};el('accountRegister').onclick=function(){authenticate('register');};el('accountLogout').onclick=logout;el('accountSync').onclick=sync;el('accountClose').onclick=game.close;el('saveNames').onclick=function(){var names=[];for(var i=0;i<3;i++){var n=el('familyName'+i).value.replace(/^\s+|\s+$/g,'');if(!n){status('Bitte alle Planetennamen eingeben.');return;}names.push(n);}game.names(names);status('Planetennamen gespeichert.');};
+return {start:function(){started=true;render();if(auth)schedule(100);},changed:function(){if(auth&&!applying){status('Änderungen werden gespeichert …');schedule(500);}},render:render};};
+w.FamilyOrbitMerge=merge;
+})(window,document);
