@@ -20,7 +20,7 @@ $denyRule = "Require all denied\n";
 if (isset($_GET['setup'])) {
     header('Content-Type: text/html; charset=utf-8');
     header("Content-Security-Policy: default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
-    header('Referrer-Policy: no-referrer');
+    header('Referrer-Policy: same-origin');
     if (strtolower((string)($_SERVER['HTTP_HOST'] ?? '')) !== 'weltenzimmer.de' || is_file($configFile)) {
         http_response_code(404); exit('Einrichtung nicht verfügbar.');
     }
