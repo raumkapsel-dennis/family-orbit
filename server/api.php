@@ -39,7 +39,7 @@ function validState(mixed $s): bool {
     $n = is_array($s['names']) ? count($s['names']) : 0; if ($n<1 || $n>16) return false;
     foreach (['completed','redemptions','planetPositions','names','personIds'] as $k) if (!isset($s[$k]) || !is_array($s[$k]) || count($s[$k])!==$n || !array_is_list($s[$k])) return false;
     $personIds=[]; foreach($s['personIds'] as $pid) { if(!is_string($pid)||strlen($pid)<1||strlen($pid)>120||isset($personIds[$pid])) return false; $personIds[$pid]=true; }
-    foreach ($s['names'] as $n) if (!is_string($n) || strlen($n)<1 || strlen($n)>80) return false;
+    foreach ($s['names'] as $name) if (!is_string($name) || strlen($name)<1 || strlen($name)>80) return false;
     $ids=[];
     foreach ($s['tasks'] as $t) {
         if (!is_array($t) || !is_string($t['id']??null) || strlen($t['id'])>120 || isset($ids[$t['id']]) || !is_string($t['title']??null) || strlen($t['title'])>500 || !array_key_exists('owner',$t) || ($t['owner']!==null&&(!is_int($t['owner'])||$t['owner']<0||$t['owner']>=$n))) return false;
