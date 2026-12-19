@@ -96,22 +96,35 @@ if ($origin !== '') {
 }
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') respond(405,['error'=>'POST required']);
-if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 400000) respond(413,['error'=>'Request too large']);
-$raw = file_get_contents('php://input', false, null, 0, 400001);
-if ($raw === false || strlen($raw)>400000) respond(413,['error'=>'Request too large']);
+if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 800000) respond(413,['error'=>'Request too large']);
+$raw = file_get_contents('php://input', false, null, 0, 800001);
+if ($raw === false || strlen($raw)>800000) respond(413,['error'=>'Request too large']);
 $in = json_decode($raw, true, 32);
 if (!is_array($in)) respond(400,['error'=>'Invalid request']);
 if (!is_file($configFile) || !is_file($privateDir . '/.htaccess') || file_get_contents($privateDir . '/.htaccess') !== $denyRule) respond(503,['error'=>'Server not configured']);
 define('FAMILY_ORBIT_SERVER', true);
 $config = require $configFile;
 function emptyState(): array {
-    return ['tasks'=>[], 'completed'=>[[],[],[]], 'redemptions'=>[[],[],[]], 'planetPositions'=>[null,null,null], 'names'=>['LYNN','MAMA','PAPA'], 'personIds'=>['person-0','person-1','person-2']];
+    return ['tasks'=>[], 'completed'=>[], 'redemptions'=>[], 'planetPositions'=>[], 'names'=>[], 'personIds'=>[], 'appearances'=>[]];
 }
 function validState(mixed $s): bool {
     if (!is_array($s) || !isset($s['tasks'],$s['completed'],$s['redemptions'],$s['planetPositions'],$s['names'])) return false;
     if (!is_array($s['tasks']) || count($s['tasks'])>500 || !array_is_list($s['tasks'])) return false;
-    $n = is_array($s['names']) ? count($s['names']) : 0; if ($n<1 || $n>16) return false;
+    $n = is_array($s['names']) ? count($s['names']) : 0; if (!is_array($s['names']) || $n>16) return false;
     foreach (['completed','redemptions','planetPositions','names','personIds'] as $k) if (!isset($s[$k]) || !is_array($s[$k]) || count($s[$k])!==$n || !array_is_list($s[$k])) return false;
+    if (isset($s['appearances'])) {
+        if (!is_array($s['appearances']) || !array_is_list($s['appearances']) || count($s['appearances'])!==$n) return false;
+        foreach ($s['appearances'] as $a) {
+            if ($a===null) continue;
+            if (!is_array($a) || !is_string($a['color']??null) || !preg_match('/^#[0-9a-f]{6}$/iD',$a['color'])) return false;
+            $photo=$a['photo']??null;
+            if ($photo!==null) {
+                if (!is_string($photo) || strlen($photo)>24000 || !preg_match('~^data:image/jpeg;base64,[A-Za-z0-9+/=]+$~D',$photo)) return false;
+                $bin=base64_decode(substr($photo,23),true); if ($bin===false) return false;
+                $img=@getimagesizefromstring($bin); if (!$img || $img[2]!==IMAGETYPE_JPEG || $img[0]!==160 || $img[1]!==160) return false;
+            }
+        }
+    }
     $personIds=[]; foreach($s['personIds'] as $pid) { if(!is_string($pid)||strlen($pid)<1||strlen($pid)>120||isset($personIds[$pid])) return false; $personIds[$pid]=true; }
     foreach ($s['names'] as $name) if (!is_string($name) || strlen($name)<1 || strlen($name)>80) return false;
     $ids=[];
